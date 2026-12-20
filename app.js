@@ -507,7 +507,8 @@ function concat(parts) {
   return out;
 }
 function zip(entries) {
-  const parts = [], central = [];
+  const parts = [], central = [], t = new Date();
+  const dosT = (t.getHours() << 11) | (t.getMinutes() << 5) | (t.getSeconds() >> 1), dosD = ((t.getFullYear() - 1980) << 9) | ((t.getMonth() + 1) << 5) | t.getDate();
   let offset = 0;
   for (const [name, data] of entries) {
     const nm = te.encode(name), crc = crc32(data);
@@ -517,7 +518,7 @@ function zip(entries) {
       let o = 4;
       if (cen) { h.setUint16(o, 20, true); o += 2; }
       h.setUint16(o, 20, true); h.setUint16(o + 2, 0, true); h.setUint16(o + 4, 0, true);
-      h.setUint16(o + 6, 0, true); h.setUint16(o + 8, 0x21, true);
+      h.setUint16(o + 6, dosT, true); h.setUint16(o + 8, dosD, true);
       h.setUint32(o + 10, crc, true); h.setUint32(o + 14, data.length, true); h.setUint32(o + 18, data.length, true);
       h.setUint16(o + 22, nm.length, true);
       if (cen) h.setUint32(42, offset, true);
@@ -626,57 +627,57 @@ const GN = (() => {
     cmds.push([...mid(prev, last), ...last]);
     return cmds;
   }
-  function build(pages, o, paperPdf, title) {
+  // Aufbau wie eine aus GoodNotes exportierte Notiz: Dokument, Papier-Anhang, Papier-Vorlage, Seiten, Suchindex, Vorschaubild.
+  function build(pages, o, paperPdf, title, thumb) {
     const now = Date.now(), device = rand63();
-    const did = uuid(), folder = uuid();
+    let clock = BigInt(now) * 1000n;
+    const tick = () => (clock += 1n + BigInt(rand32() & 15));
+    const did = uuid(), folder = uuid(), aid = uuid(), fileId = uuid(), tid = uuid();
     const size = [PW * U, PH * U];
     const ink = [...rgbOf(o.ink), 1];
     const events = [];
-    const tail = (body, vf = 15) => [...body, d(10, now), s(11, uuid()), v(13, device), v(14, now), v(vf, SCHEMA)];
-    const event = (kind, target, body) => events.push([s(1, target), s(kind, [...body, d(10, now), s(11, uuid()), v(13, device), v(14, now + (rand32() & 255)), v(15, SCHEMA)])]);
-    const notesEvents = (nid, version) => {
-      event(105, nid, [v(1, 1), s(2, did), s(4, nid), ...(version ? [v(5, version)] : []), s(6, 'auto')]);
-      events.push([s(1, nid), s(104, [s(1, did), s(2, nid), d(10, now), s(11, uuid()), ...(version ? [v(12, version)] : []), s(13, 'auto'), v(14, 1), s(15, uuid()), v(17, device), v(18, now), v(19, SCHEMA)])]);
-      events.push([s(1, nid), s(102, [s(1, nid), d(10, now), s(11, uuid()), v(13, device), v(14, now + (rand32() & 255)), v(15, SCHEMA), s(16, did)])]);
-    };
-    events.push([s(1, did), s(30, [s(1, did), s(2, lww(title, 1)), s(3, lww(folder, 1)), s(6, lww('P', 1)), s(7, lww(folder, 1)), s(9, 'auto'), d(10, now), s(11, uuid()), v(13, device), v(14, now), s(17, ''), s(18, ''), s(19, [s(2, stamp(1))]), v(20, SCHEMA)])]);
-    const attachments = [];
-    const tid = uuid(), aid = uuid();
-    attachments.push([aid, paperPdf]);
-    events.push([s(1, aid), s(6, [s(1, aid), s(2, aid), v(5, paperPdf.length), s(6, did), d(10, now), s(11, uuid()), s(12, [v(1, 1), v(2, 1)]), v(14, device), v(15, now), v(16, SCHEMA)])]);
-    event(105, aid, [s(2, did), s(3, aid)]);
-    const mx = 44 * size[0] / 834.24, my = 58.6667 * size[1] / 1078.825;
-    events.push([s(1, tid), s(2, [s(1, did), s(2, tid), s(4, aid), v(5, 1), v(6, 1), d(7, 29.33333396911621), s(8, point(...size)), d(10, now), s(11, uuid()), s(12, [d(1, 29.33333396911621), s(2, stamp(1))]), s(13, lww(true, 1)), v(15, device), v(16, now), s(17, lww(1, 1)), s(18, [s(1, [s(1, point(mx, my)), s(2, point(size[0] - 2 * mx, size[1] - 2 * my))]), f(2, 28.416668), f(3, 0.9166667), v(5, PAPER_COLORS[o.pcolor]?.dark ? 2 : 1)]), s(19, [s(2, stamp(1))]), v(21, SCHEMA)])]);
-    let key = null, seq = 0, firstPage = null;
+    // Dokument
+    events.push([s(1, did), s(30, [s(1, did), s(2, lww(title, 1)), s(3, lww(folder, 1)), s(6, lww('P', 1)), s(7, lww(folder, 1)), s(9, 'auto'),
+      d(10, now), s(11, uuid()), v(13, device), v(14, tick()), s(17, ''), s(18, ''), s(19, [s(2, stamp(1))]), v(20, SCHEMA)])]);
+    // Papier als PDF-Anhang
+    events.push([s(1, aid), s(6, [s(1, aid), s(2, fileId), v(5, paperPdf.length), s(6, did), d(10, now), s(11, uuid()),
+      s(12, [v(1, 1), v(2, 1)]), v(14, device), v(15, tick()), v(16, SCHEMA)])]);
+    // Papier-Vorlage, die alle Seiten benutzen
+    events.push([s(1, tid), s(2, [s(1, did), s(2, tid), s(4, aid), v(5, 1), s(8, point(...size)), d(10, now), s(11, uuid()),
+      s(12, [s(2, stamp(1))]), s(13, [s(2, stamp(1))]), v(15, device), v(16, tick()), s(17, [s(2, stamp(1))]), s(19, [s(2, stamp(1))]), v(21, SCHEMA)])]);
+    // Seiten
+    let key = null, seq = BigInt(now);
     const notes = [];
+    const canvas = [s(2, [s(1, rgba([0.8667, 0.8667, 0.8667, 1])), s(2, rgba([1, 1, 1, 1]))])];
     for (const page of pages) {
       const pid = uuid(), nid = uuidPlus(pid);
       key = nextKey(key);
-      firstPage ??= pid;
-      const canvas = [s(2, [s(1, rgba([0.8667, 0.8667, 0.8667, 1])), s(2, rgba([1, 1, 1, 1]))])];
-      events.push([s(1, pid), s(54, [...tail([s(1, did), s(2, pid), s(3, lww(tid, 1)), s(4, lww(key, 1))]), s(17, [s(1, canvas), s(2, stamp(1))])])]);
-      notesEvents(nid);
+      events.push([s(1, pid), s(54, [s(1, did), s(2, pid), s(3, lww(tid, 1)), s(4, lww(key, 1)), d(10, now), s(11, uuid()),
+        v(13, device), v(14, tick()), v(15, SCHEMA), s(17, [s(1, canvas), s(2, stamp(1))])])]);
       const records = [];
       for (const g of page) for (const st of g) {
         if (!st.length) continue;
-        const sid = uuid(), st0 = stamp();
+        const sid = uuid(), st0 = stamp(2);
         records.push(
-          [s(1, sid), s(2, st0), v(8, device), v(9, ++seq), v(14, DJB2_EMPTY), v(16, SCHEMA)],
-          [s(7, [s(1, sid), s(2, strokeBlob(strokeCmds(st), o.pen * U)), s(4, rgba(ink)), s(6, ''), s(7, [s(1, stamp())]), s(9, ''), s(15, st0), s(20, ''), v(21, SCHEMA)])],
+          [s(1, sid), s(2, st0), v(8, device), v(9, seq++), v(14, DJB2_EMPTY), v(16, SCHEMA)],
+          [s(7, [s(1, sid), s(2, strokeBlob(strokeCmds(st), o.pen * U)), s(4, rgba(ink)), s(6, ''), s(7, [s(1, stamp(0))]), s(9, ''), s(15, st0), s(20, ''), v(21, SCHEMA)])],
         );
       }
       notes.push([nid, records]);
     }
-    events.push([s(1, did), s(10, tail([s(1, did), s(2, firstPage), s(3, `PagingViewServiceUpdater:${uuid()}`)]))]);
-    for (const [nid, records] of notes) if (records.length) notesEvents(nid, rand63());
+    // Suchindex für den Anhang
+    events.push([s(1, aid), s(105, [s(2, did), s(3, aid), d(10, now), s(11, uuid()), v(13, device), v(14, tick()), v(15, SCHEMA)])]);
     return zip([
-      ['schema.pb', encode([v(1, SCHEMA)])],
       ['document.info.pb', new Uint8Array()],
+      ['index.search.pb', delimited([[s(1, aid), s(2, `search/${aid}`), v(3, 1)]])],
       ['index.notes.pb', delimited(notes.map(([nid]) => [s(1, nid), s(2, `notes/${nid}`)]))],
-      ['index.attachments.pb', delimited(attachments.map(([a]) => [s(1, a), s(2, `attachments/${a}`)]))],
-      ['index.events.pb', delimited(events)],
-      ...attachments.map(([a, pdf]) => [`attachments/${a}`, pdf]),
+      [`search/${aid}`, Uint8Array.from([4, 0x10, 1, 0x1a, 0])],
       ...notes.map(([nid, records]) => [`notes/${nid}`, delimited(records)]),
+      ['index.events.pb', delimited(events)],
+      ...(thumb ? [['thumbnail.jpg', thumb]] : []),
+      ['index.attachments.pb', delimited([[s(1, aid), s(2, `attachments/${fileId}`)]])],
+      [`attachments/${fileId}`, paperPdf],
+      ['schema.pb', encode([v(1, SCHEMA)])],
     ]);
   }
   return { build };
@@ -736,7 +737,11 @@ async function run(btn, job) {
 async function exportGoodnotes() {
   const pages = layout(S);
   const paper = new Uint8Array(await (await buildPdf([[]], S, { lines: true, ink: 'none' })).arrayBuffer());
-  const data = GN.build(pages, S, paper, baseName());
+  const tc = document.createElement('canvas');
+  tc.width = 353; tc.height = 499;
+  renderPage(tc, pages[0], S, true);
+  const thumb = new Uint8Array(await (await new Promise(r => tc.toBlob(r, 'image/jpeg', 0.8))).arrayBuffer());
+  const data = GN.build(pages, S, paper, baseName(), thumb);
   const name = baseName() + '.goodnotes';
   report(await saveFile(name, new Blob([data], { type: 'application/octet-stream' }), name + '.zip'), 'gn');
 }
