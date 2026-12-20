@@ -970,7 +970,7 @@ async function start() {
   $('xGn').onclick = e => run(e.currentTarget, exportGoodnotes);
   $('xPdf').onclick = e => run(e.currentTarget, exportPdf);
   $('xPng').onclick = e => run(e.currentTarget, exportPng);
-  try { F = await (await fetch('fonts.json')).json(); }
+  try { F = await (await fetch('fonts.json?v=2')).json(); }
   catch { $('count').textContent = 'Schriften fehlen – Seite neu laden'; return; }
   fontList();
   renderAll();
