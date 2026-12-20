@@ -463,7 +463,7 @@ async function pdfBytes(objs) {
   push(te.encode(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
   return new Blob(chunks, { type: 'application/pdf' });
 }
-// opts: { lines: bool, ink: 'none' | 'content' | 'annot' }
+// opts: { lines: bool, ink: 'none' | 'content' | 'annot', plain: bool (unkomprimiert, für GoodNotes-Papier) }
 async function buildPdf(pages, o, opts) {
   const hex = 'FEFF' + [...baseName()].map(c => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
   const objs = ['', `<< /Title <${hex}> /Creator (Schriftly) /Producer (Schriftly) >>`, ''];
@@ -477,7 +477,7 @@ async function buildPdf(pages, o, opts) {
     const pageId = objs.length + 1;
     objs.push('');
     const contentId = objs.length + 1;
-    objs.push({ dict: '', data: content, zip: true });
+    objs.push({ dict: '', data: content, zip: !opts.plain });
     if (opts.ink === 'annot') {
       for (const g of page) {
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -631,7 +631,7 @@ const GN = (() => {
   // Aufbau wie eine aus GoodNotes exportierte Notiz: Dokument, Papier-Anhang, Papier-Vorlage, Seiten, Suchindex, Vorschaubild.
   function build(pages, o, paperPdf, title, thumb) {
     const now = Date.now(), device = rand63();
-    let clock = BigInt(now) * 1000n;
+    let clock = 2000000000000n + BigInt(rand32() & 0xfffffff);
     const tick = () => (clock += 1n + BigInt(rand32() & 15));
     const did = uuid(), folder = uuid(), aid = uuid(), fileId = uuid(), tid = uuid();
     const size = [PW * U, PH * U];
@@ -737,7 +737,7 @@ async function run(btn, job) {
 }
 async function exportGoodnotes() {
   const pages = layout(S);
-  const paper = new Uint8Array(await (await buildPdf([[]], S, { lines: true, ink: 'none' })).arrayBuffer());
+  const paper = new Uint8Array(await (await buildPdf([[]], S, { lines: true, ink: 'none', plain: true })).arrayBuffer());
   const tc = document.createElement('canvas');
   tc.width = 353; tc.height = 499;
   renderPage(tc, pages[0], S, true);
