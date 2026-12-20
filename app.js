@@ -158,7 +158,8 @@ function layout(o) {
   const newPage = () => { flushUL(); if (pages[pages.length - 1].length) { pages.push([]); line = 0; base = first; startLine(); line = 0; } };
   startLine();
 
-  const adv = ch => (glyph(ch, o.font)?.[0] ?? 60) * k * hs;
+  // Breite: die breiteste Variante, damit ein Wort sicher in die Zeile passt
+  const adv = ch => Math.max(...(variants(ch, o.font) || [[60]]).map(g => g[0])) * k * hs * 1.04;
   // Echte Handschriften bringen ihre Unregelmäßigkeit schon mit: dort weniger künstlich verwackeln
   const J = real ? 0.55 : 1;
   const place = (ch, wordDy, wordSlant, wordSize) => {
@@ -201,7 +202,7 @@ function layout(o) {
       if (used && x + w > right) newLine();
       const wordDy = N() * 0.07 * m * xh, wordSlant = N() * 0.025 * m, wordSize = 1 + N() * 0.025 * m;
       for (const ch of word) {
-        if (x + adv(ch) > right && used) newLine();
+        if (w > right - left && x + adv(ch) > right && used) newLine();
         place(ch, wordDy, wordSlant, wordSize);
       }
       x += spaceW * (1 + N() * 0.22 * m);
