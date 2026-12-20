@@ -20,7 +20,9 @@ form{background:var(--grp);border-radius:16px;padding:20px;box-shadow:0 2px 12px
 label{font-size:15px;font-weight:600;display:block;margin-bottom:8px}
 input{width:100%;font:inherit;font-size:18px;color:inherit;border:0;background:var(--fill);border-radius:10px;min-height:50px;padding:0 14px;outline:none}
 input:focus{box-shadow:0 0 0 2.5px var(--acc)}
-button{width:100%;margin-top:12px;border:0;border-radius:12px;min-height:52px;background:var(--acc);color:#fff;font:inherit;font-weight:600;font-size:17px;cursor:pointer}
+label.stay{display:flex;align-items:center;gap:10px;font-weight:400;font-size:16px;margin:14px 0 0;cursor:pointer}
+label.stay input{width:22px;height:22px;min-height:0;padding:0;accent-color:var(--acc);flex:none;box-shadow:none}
+button{width:100%;margin-top:14px;border:0;border-radius:12px;min-height:52px;background:var(--acc);color:#fff;font:inherit;font-weight:600;font-size:17px;cursor:pointer}
 button:disabled{opacity:.6}
 #msg{min-height:1.5em;margin:12px 0 0;font-size:15px;text-align:center}
 #msg.err{color:#ff3b30}
@@ -40,21 +42,22 @@ small{display:block;margin-top:28px;color:var(--sec);font-size:13px}
   <form id="f">
     <label for="code">Zugangscode</label>
     <input id="code" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    <label class="stay"><input type="checkbox" id="stay" checked>Angemeldet bleiben (7 Tage)</label>
     <button id="go" type="submit">Öffnen</button>
     <p id="msg" role="status"></p>
   </form>
-  <small>Der Code bleibt auf deinem Gerät, damit du ihn nur einmal eingeben musst.</small>
+  <small>Mit „Angemeldet bleiben“ merkt sich dein Browser den Code 7 Tage lang, danach fragt die Seite neu. Ohne Häkchen gibst du ihn bei jedem Öffnen ein.</small>
 </main>
 <script>
 // Die eigentliche Seite liegt verschlüsselt in schriftly.enc (siehe werkzeug/verschluesseln.mjs).
 // Ohne den richtigen Code lässt sie sich nicht entschlüsseln.
 (() => {
-  const KEY = 'federleicht.zugang';
+  const KEY = 'federleicht.zugang', DAYS = 7;
   const $ = id => document.getElementById(id);
   const norm = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
   let data = null;
   const load = async () => data ||= new Uint8Array(await (await fetch('schriftly.enc?v=1', { cache: 'no-cache' })).arrayBuffer());
-  async function unlock(code) {
+  async function unlock(code, stay) {
     const buf = await load(), te = new TextEncoder();
     const base = await crypto.subtle.importKey('raw', te.encode(norm(code)), 'PBKDF2', false, ['deriveKey']);
     const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: buf.slice(0, 16), iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
@@ -62,7 +65,11 @@ small{display:block;margin-top:28px;color:var(--sec);font-size:13px}
     try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(16, 28) }, key, buf.slice(28)); }
     catch { return false; }
     const b = JSON.parse(new TextDecoder().decode(plain));
-    try { localStorage.setItem(KEY, code); } catch { }
+    try {
+      // stay: true = 7 Tage merken, false = nichts merken, null = gemerkten Code unverändert lassen
+      if (stay === true) localStorage.setItem(KEY, JSON.stringify({ code, bis: Date.now() + DAYS * 864e5 }));
+      else if (stay === false) localStorage.removeItem(KEY);
+    } catch { }
     const url = (text, type) => URL.createObjectURL(new Blob([text], { type }));
     const fonts = url(b.fonts, 'application/json');
     const app = url(b.app.replace('__FONTS_URL__', fonts), 'text/javascript');
@@ -71,11 +78,11 @@ small{display:block;margin-top:28px;color:var(--sec);font-size:13px}
     document.close();
     return true;
   }
-  async function attempt(code, quiet) {
+  async function attempt(code, quiet, stay) {
     $('go').disabled = true;
     $('msg').className = ''; $('msg').textContent = 'Wird geöffnet …';
     try {
-      if (await unlock(code)) return;
+      if (await unlock(code, stay)) return;
       if (quiet) { try { localStorage.removeItem(KEY); } catch { } $('msg').textContent = ''; }
       else { $('msg').className = 'err'; $('msg').textContent = 'Der Code stimmt leider nicht.'; $('code').select(); }
     } catch (e) {
@@ -84,10 +91,12 @@ small{display:block;margin-top:28px;color:var(--sec);font-size:13px}
     }
     $('go').disabled = false;
   }
-  $('f').onsubmit = e => { e.preventDefault(); if ($('code').value.trim()) attempt($('code').value, false); };
+  $('f').onsubmit = e => { e.preventDefault(); if ($('code').value.trim()) attempt($('code').value, false, $('stay').checked); };
+  // Gemerkter Code: nur gültig, solange die 7 Tage nicht um sind (die Frist wird beim Öffnen nicht verlängert)
   let saved = null;
-  try { saved = localStorage.getItem(KEY); } catch { }
-  if (saved) attempt(saved, true); else $('code').focus();
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch { }
+  if (saved?.code && saved.bis > Date.now()) attempt(saved.code, true, null);
+  else { try { localStorage.removeItem(KEY); } catch { } $('code').focus(); }
 })();
 </script>
 </body>
