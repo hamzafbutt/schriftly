@@ -1,0 +1,10 @@
+# Cloudflare Worker für Schriftly-Konten (Anmeldung, eigene Handschrift speichern)
+# Hochladen: im Ordner konto:  npx wrangler deploy
+name = "schriftly-konto"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "KONTO"
+id = "84061d0f57b84a73b76de9ee06490bc1"
